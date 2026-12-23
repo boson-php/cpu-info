@@ -11,17 +11,17 @@ use Boson\Component\CpuInfo\Factory\CentralProcessorFactoryInterface;
 use Boson\Component\CpuInfo\Factory\Driver\CpuId\DetectorInterface;
 use Boson\Component\CpuInfo\InstructionSetInterface;
 use Boson\Component\Pasm\ExecutorInterface;
-use Testo\Assert\ExpectNoAssertions;
-use Testo\Test;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Note: Changing the behavior of these tests is allowed ONLY when updating
  *       a MAJOR version of the package.
  */
-#[Test]
-final class CompatibilityTest
+#[Group('boson-php/cpu-info')]
+final class CompatibilityTest extends TestCase
 {
-    #[ExpectNoAssertions]
+    #[DoesNotPerformAssertions]
     public function testArchitectureInterfaceCompatibility(): void
     {
         new class implements ArchitectureInterface {
@@ -42,7 +42,7 @@ final class CompatibilityTest
         };
     }
 
-    #[ExpectNoAssertions]
+    #[DoesNotPerformAssertions]
     public function testInstructionSetInterfaceCompatibility(): void
     {
         new class implements InstructionSetInterface {
@@ -58,7 +58,7 @@ final class CompatibilityTest
         };
     }
 
-    #[ExpectNoAssertions]
+    #[DoesNotPerformAssertions]
     public function testDetectorInterfaceCompatibility(): void
     {
         new class implements DetectorInterface {
@@ -68,7 +68,7 @@ final class CompatibilityTest
         };
     }
 
-    #[ExpectNoAssertions]
+    #[DoesNotPerformAssertions]
     public function testArchitectureFactoryInterfaceCompatibility(): void
     {
         new class implements ArchitectureFactoryInterface {
@@ -76,7 +76,7 @@ final class CompatibilityTest
         };
     }
 
-    #[ExpectNoAssertions]
+    #[DoesNotPerformAssertions]
     public function testCentralProcessorFactoryInterfaceCompatibility(): void
     {
         new class implements CentralProcessorFactoryInterface {
