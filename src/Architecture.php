@@ -6,17 +6,11 @@ namespace Boson\Component\CpuInfo;
 
 use Boson\Component\CpuInfo\Architecture\ArchitectureImpl;
 use Boson\Component\CpuInfo\Architecture\Factory\DefaultArchitectureFactory;
-use Boson\Component\CpuInfo\Architecture\Factory\InMemoryArchitectureFactory;
+use Boson\Component\CpuInfo\Exception\InvalidArchitectureException;
 
 require_once __DIR__ . '/Architecture/constants.php';
 
 /**
- * Main class representing CPU architecture information.
- *
- * Provides a set of predefined CPU architectures and methods to work
- * with them. It supports both built-in architectures (like x86, ARM, etc.)
- * and custom architectures.
- *
  * Implements enum-like structure representing predefined CPU architectures.
  *
  * Note: Impossible to implement via native PHP enum due to lack of support
@@ -25,6 +19,25 @@ require_once __DIR__ . '/Architecture/constants.php';
 final readonly class Architecture implements ArchitectureInterface
 {
     use ArchitectureImpl;
+
+    /**
+     * Creates the architecture with the given name and parent.
+     *
+     * ```
+     * new Architecture('x32', parent: Architecture::Amd64);
+     * ```
+     *
+     * @throws InvalidArchitectureException in case of the name is empty
+     */
+    public function __construct(string $name, ?ArchitectureInterface $parent = null)
+    {
+        if ($name === '') {
+            throw InvalidArchitectureException::becauseNameIsEmpty();
+        }
+
+        $this->name = \strtolower($name);
+        $this->parent = $parent;
+    }
 
     /**
      * Intel x86 architecture (32-bit)
@@ -121,72 +134,68 @@ final readonly class Architecture implements ArchitectureInterface
      * @var non-empty-array<non-empty-lowercase-string, ArchitectureInterface>
      */
     private const array CASES = [
-        'x86' => Architecture::x86,
-        'i386' => Architecture::x86,
-        'ia32' => Architecture::x86,
-        'amd64' => Architecture::Amd64,
-        'x64' => Architecture::Amd64,
-        'x86_64' => Architecture::Amd64,
-        'arm64' => Architecture::Arm64,
-        'aarch64' => Architecture::Arm64,
-        'arm64ilp32' => Architecture::Arm64,
-        'arm' => Architecture::Arm,
-        'armel' => Architecture::Arm,
-        'armhf' => Architecture::Arm,
-        'mips' => Architecture::Mips,
-        'mipsel' => Architecture::Mips,
-        'mips64' => Architecture::Mips64,
-        'mips64el' => Architecture::Mips64,
-        'ppc' => Architecture::PowerPc,
-        'powerpc' => Architecture::PowerPc,
-        'powerpcspe' => Architecture::PowerPc,
-        'ppc64' => Architecture::PowerPc64,
-        'ppc64el' => Architecture::PowerPc64,
-        'riscv64' => Architecture::RiscV64,
-        'sparc' => Architecture::Sparc,
-        'sparc64' => Architecture::Sparc64,
-        'ia64' => Architecture::Itanium,
+        'x86' => self::x86,
+        'amd64' => self::Amd64,
+        'aarch64' => self::Arm64,
+        'arm' => self::Arm,
+        'mips' => self::Mips,
+        'mips64' => self::Mips64,
+        'ppc' => self::PowerPc,
+        'ppc64' => self::PowerPc64,
+        'riscv32' => self::RiscV32,
+        'riscv64' => self::RiscV64,
+        'sparc' => self::Sparc,
+        'sparc64' => self::Sparc64,
+        'ia64' => self::Itanium,
     ];
 
     /**
-     * Creates a new architecture instance based on the current system.
-     *
-     * Note: The result is cached in memory for subsequent calls.
+     * @var non-empty-array<non-empty-lowercase-string, ArchitectureInterface>
+     */
+    private const array ALIASES = [
+        'i386' => self::x86,
+        'i486' => self::x86,
+        'i586' => self::x86,
+        'i686' => self::x86,
+        'ia32' => self::x86,
+        'x64' => self::Amd64,
+        'x86_64' => self::Amd64,
+        'arm64' => self::Arm64,
+        'arm64ilp32' => self::Arm64,
+        'aarch64_be' => self::Arm64,
+        'armel' => self::Arm,
+        'armhf' => self::Arm,
+        'mipsel' => self::Mips,
+        'mips64el' => self::Mips64,
+        'powerpc' => self::PowerPc,
+        'powerpcspe' => self::PowerPc,
+        'ppc64el' => self::PowerPc64,
+        'ppc64le' => self::PowerPc64,
+    ];
+
+    /**
+     * Returns the architecture of the current machine.
      *
      * @api
      */
     public static function createFromGlobals(): ArchitectureInterface
     {
-        /** @phpstan-var InMemoryArchitectureFactory $factory */
-        static $factory = new InMemoryArchitectureFactory(
-            delegate: new DefaultArchitectureFactory(),
-        );
+        static $arch = new DefaultArchitectureFactory()
+            ->createArchitecture();
 
-        return $factory->createArchitecture();
+        return $arch;
     }
 
     /**
-     * Translates a string value into the corresponding {@see Architecture}
-     * case, if any. If there is no matching case defined,
-     * it will return {@see null}.
-     *
      * @api
-     *
-     * @param non-empty-string $value
      */
     public static function tryFrom(string $value): ?ArchitectureInterface
     {
-        return self::CASES[\strtolower($value)] ?? null;
+        return self::CASES[$value] ?? null;
     }
 
     /**
-     * Translates a string value into the corresponding {@see Architecture}
-     * case, if any. If there is no matching case defined,
-     * it will throw {@see \ValueError}.
-     *
      * @api
-     *
-     * @param non-empty-string $value
      *
      * @throws \ValueError if there is no matching case defined
      */
@@ -210,6 +219,114 @@ final readonly class Architecture implements ArchitectureInterface
      */
     public static function cases(): array
     {
-        return \array_values(\array_unique(self::CASES));
+        return \array_values(self::CASES);
+    }
+
+    /**
+     * Checks whether the name or the alias belongs
+     * to a predefined architecture.
+     *
+     * ```
+     * Architecture::isBuiltin('x86_64'); // true
+     * Architecture::isBuiltin('s390x');  // false
+     * ```
+     *
+     * @api
+     */
+    public static function isBuiltin(string $architecture): bool
+    {
+        return self::tryFromAlias($architecture) !== null;
+    }
+
+    /**
+     * Returns the architecture by its name or alias. The same name
+     * is the same architecture.
+     *
+     * ```
+     * assert(Architecture::of('x86_64') === Architecture::Amd64);
+     * assert(Architecture::of('s390x') === Architecture::of('S390X'));
+     * ```
+     *
+     * A custom architecture may be defined by the function:
+     *
+     * ```
+     * $arch = Architecture::of('x32', static fn(Architecture $base) => new Architecture(
+     *     name: $base->name,
+     *     parent: Architecture::Amd64,
+     * ));
+     * ```
+     *
+     * @api
+     *
+     * @param (\Closure(self): ArchitectureInterface)|null $otherwise defines
+     *        the architecture which is neither predefined nor defined yet
+     *
+     * @throws InvalidArchitectureException in case of the name is empty
+     */
+    public static function of(\Stringable|string $architecture, ?\Closure $otherwise = null): ArchitectureInterface
+    {
+        if ($architecture instanceof ArchitectureInterface) {
+            return $architecture;
+        }
+
+        /**
+         * Note: The value must not be the architecture itself, otherwise
+         *       the entry keeps its own key alive until the cycle collection.
+         *
+         * @var \WeakMap<ArchitectureInterface, true> $created
+         */
+        static $created = new \WeakMap();
+
+        $name = (string) $architecture;
+        $known = self::tryFromAlias($name);
+
+        if ($known !== null) {
+            return $known;
+        }
+
+        $name = \strtolower($name);
+
+        foreach ($created as $existing => $_) {
+            if ($existing->name === $name) {
+                return $existing;
+            }
+        }
+
+        $created[$result = self::create(new self($name), $otherwise)] = true;
+
+        return $result;
+    }
+
+    /**
+     * @param (\Closure(self): ArchitectureInterface)|null $otherwise
+     */
+    private static function create(self $base, ?\Closure $otherwise): ArchitectureInterface
+    {
+        if ($otherwise === null) {
+            return $base;
+        }
+
+        return $otherwise($base);
+    }
+
+    /**
+     * Returns the predefined architecture by its case-insensitive
+     * name or alias.
+     */
+    private static function tryFromAlias(string $name): ?ArchitectureInterface
+    {
+        $name = \strtolower($name);
+
+        $case = self::tryFrom($name)
+            ?? self::ALIASES[$name]
+            ?? null;
+
+        // The Linux name of the 32-bit ARM is the version, the profile
+        // and the byte order (like "armv5tel", "armv7l" or "armv8b")
+        if ($case === null && \preg_match('/^armv\d+[a-z]*$/', $name) === 1) {
+            return self::Arm;
+        }
+
+        return $case;
     }
 }

@@ -4,20 +4,38 @@ declare(strict_types=1);
 
 namespace Boson\Component\CpuInfo;
 
+use Boson\Component\CpuInfo\Exception\InvalidInstructionSetException;
 use Boson\Component\CpuInfo\InstructionSet\InstructionSetImpl;
 
 require_once __DIR__ . '/InstructionSet/constants.php';
 
 /**
- * Main class representing CPU instruction sets.
+ * Implements enum-like structure representing predefined CPU instruction sets.
  *
- * Provides a set of predefined CPU instruction sets and methods to work
- * with them. It supports both built-in instruction sets (like MMX, SSE,
- * AVX, etc.) and custom instruction sets.
+ * Note: Impossible to implement via native PHP enum due to lack of support
+ *       for properties: https://externals.io/message/126332
  */
-final class InstructionSet implements InstructionSetInterface
+final readonly class InstructionSet implements InstructionSetInterface
 {
     use InstructionSetImpl;
+
+    /**
+     * Creates the instruction set with the given name.
+     *
+     * ```
+     * new InstructionSet('altivec');
+     * ```
+     *
+     * @throws InvalidInstructionSetException in case of the name is empty
+     */
+    public function __construct(string $name)
+    {
+        if ($name === '') {
+            throw InvalidInstructionSetException::becauseNameIsEmpty();
+        }
+
+        $this->name = \strtolower($name);
+    }
 
     /**
      * MultiMedia eXtensions instruction set
@@ -97,7 +115,8 @@ final class InstructionSet implements InstructionSetInterface
     public const InstructionSetInterface AVX512F = InstructionSet\AVX512F;
 
     /**
-     * Advanced Encryption Standard New Instructions (AES-NI) instruction set
+     * Advanced Encryption Standard instruction set (the AES-NI of x86
+     * or the AES of the ARMv8 Cryptographic Extension)
      *
      * @noinspection PhpUndefinedConstantInspection
      */
@@ -125,18 +144,43 @@ final class InstructionSet implements InstructionSetInterface
     public const InstructionSetInterface F16C = InstructionSet\F16C;
 
     /**
+     * ARM Advanced SIMD (NEON) instruction set
+     *
+     * @noinspection PhpUndefinedConstantInspection
+     */
+    public const InstructionSetInterface NEON = InstructionSet\NEON;
+
+    /**
+     * ARM Scalable Vector Extension instruction set
+     *
+     * @noinspection PhpUndefinedConstantInspection
+     */
+    public const InstructionSetInterface SVE = InstructionSet\SVE;
+
+    /**
+     * ARM Scalable Vector Extension 2 instruction set
+     *
+     * @noinspection PhpUndefinedConstantInspection
+     */
+    public const InstructionSetInterface SVE2 = InstructionSet\SVE2;
+
+    /**
+     * ARMv8 CRC32 checksum instruction set
+     *
+     * @noinspection PhpUndefinedConstantInspection
+     */
+    public const InstructionSetInterface CRC32 = InstructionSet\CRC32;
+
+    /**
      * @var non-empty-array<non-empty-lowercase-string, InstructionSetInterface>
      */
     private const array CASES = [
         'mmx' => self::MMX,
         'sse' => self::SSE,
         'sse2' => self::SSE2,
-        'pni' => self::SSE3,
         'sse3' => self::SSE3,
         'ssse3' => self::SSSE3,
-        'sse4_1' => self::SSE4_1,
         'sse4.1' => self::SSE4_1,
-        'sse4_2' => self::SSE4_2,
         'sse4.2' => self::SSE4_2,
         'fma3' => self::FMA3,
         'avx' => self::AVX,
@@ -146,30 +190,34 @@ final class InstructionSet implements InstructionSetInterface
         'em64t' => self::EM64T,
         'popcnt' => self::POPCNT,
         'f16c' => self::F16C,
+        'neon' => self::NEON,
+        'sve' => self::SVE,
+        'sve2' => self::SVE2,
+        'crc32' => self::CRC32,
     ];
 
     /**
-     * Translates a string value into the corresponding {@see InstructionSet}
-     * case, if any. If there is no matching case defined,
-     * it will return {@see null}.
-     *
+     * @var non-empty-array<non-empty-lowercase-string, InstructionSetInterface>
+     */
+    private const array ALIASES = [
+        'pni' => self::SSE3,
+        'sse4_1' => self::SSE4_1,
+        'sse4_2' => self::SSE4_2,
+        'fma' => self::FMA3,
+        'asimd' => self::NEON,
+        'advsimd' => self::NEON,
+    ];
+
+    /**
      * @api
-     *
-     * @param non-empty-string $value
      */
     public static function tryFrom(string $value): ?InstructionSetInterface
     {
-        return self::CASES[\strtolower($value)] ?? null;
+        return self::CASES[$value] ?? null;
     }
 
     /**
-     * Translates a string value into the corresponding {@see InstructionSet}
-     * case, if any. If there is no matching case defined,
-     * it will throw {@see \ValueError}.
-     *
      * @api
-     *
-     * @param non-empty-string $value
      *
      * @throws \ValueError if there is no matching case defined
      */
@@ -193,6 +241,105 @@ final class InstructionSet implements InstructionSetInterface
      */
     public static function cases(): array
     {
-        return \array_values(\array_unique(self::CASES));
+        return \array_values(self::CASES);
+    }
+
+    /**
+     * Checks whether the name or the alias belongs
+     * to a predefined instruction set.
+     *
+     * ```
+     * InstructionSet::isBuiltin('avx2');    // true
+     * InstructionSet::isBuiltin('altivec'); // false
+     * ```
+     *
+     * @api
+     */
+    public static function isBuiltin(string $instructionSet): bool
+    {
+        return self::tryFromAlias($instructionSet) !== null;
+    }
+
+    /**
+     * Returns the instruction set by its name or alias. The same name
+     * is the same instruction set.
+     *
+     * ```
+     * assert(InstructionSet::of('avx2') === InstructionSet::AVX2);
+     * assert(InstructionSet::of('altivec') === InstructionSet::of('AltiVec'));
+     * ```
+     *
+     * A custom instruction set may be defined by the function:
+     *
+     * ```
+     * $set = InstructionSet::of('altivec', static fn(InstructionSet $base) => new MyInstructionSet(
+     *     name: $base->name,
+     * ));
+     * ```
+     *
+     * @api
+     *
+     * @param (\Closure(self): InstructionSetInterface)|null $otherwise defines
+     *        the instruction set which is neither predefined nor defined yet
+     *
+     * @throws InvalidInstructionSetException in case of the name is empty
+     */
+    public static function of(\Stringable|string $instructionSet, ?\Closure $otherwise = null): InstructionSetInterface
+    {
+        if ($instructionSet instanceof InstructionSetInterface) {
+            return $instructionSet;
+        }
+
+        /**
+         * Note: The value must not be the instruction set itself, otherwise
+         *       the entry keeps its own key alive until the cycle collection.
+         *
+         * @var \WeakMap<InstructionSetInterface, true> $created
+         */
+        static $created = new \WeakMap();
+
+        $name = (string) $instructionSet;
+        $known = self::tryFromAlias($name);
+
+        if ($known !== null) {
+            return $known;
+        }
+
+        $name = \strtolower($name);
+
+        foreach ($created as $existing => $_) {
+            if ($existing->name === $name) {
+                return $existing;
+            }
+        }
+
+        $created[$result = self::create(new self($name), $otherwise)] = true;
+
+        return $result;
+    }
+
+    /**
+     * @param (\Closure(self): InstructionSetInterface)|null $otherwise
+     */
+    private static function create(self $base, ?\Closure $otherwise): InstructionSetInterface
+    {
+        if ($otherwise === null) {
+            return $base;
+        }
+
+        return $otherwise($base);
+    }
+
+    /**
+     * Returns the predefined instruction set by its case-insensitive
+     * name or alias.
+     */
+    private static function tryFromAlias(string $name): ?InstructionSetInterface
+    {
+        $name = \strtolower($name);
+
+        return self::tryFrom($name)
+            ?? self::ALIASES[$name]
+            ?? null;
     }
 }
